@@ -1,0 +1,80 @@
+# CLAUDE.md — CodeRecall 開発ルールブック
+
+## 1. プロジェクト概要
+**CodeRecall** は、複雑な技術ドキュメントやエラー文を横文字なしの「かみ砕き表（チートシート）」に整理し、忘却曲線アルゴリズムとAI記述採点で定着させる学習アプリである。
+
+### モノレポ構成
+- `docs/` — 設計書（仕様の正本。実装前に必ず該当ドキュメントを参照すること）
+  - `docs/requirements.md`（要件定義・忘却曲線ルール・非機能要件）
+  - `docs/screens.md`（画面一覧・UI仕様）
+  - `docs/database.md`（ER図・テーブル定義・プリセット管理方針）
+  - `docs/api.md`（APIエンドポイント・リクエスト／レスポンス契約）
+- `backend/` — Laravel 11+ API（Laravel Sail / MySQL / Sanctum SPA認証 / Queue Database Driver）
+- `frontend/` — React + TypeScript + Vite + Tailwind CSS + TanStack Query + Axios
+
+---
+
+## 2. 開発・テスト実行コマンド
+
+### Backend（`backend/` 内で Sail 経由で実行）
+- コンテナ操作: `./vendor/bin/sail up -d` / `./vendor/bin/sail down`
+- マイグレーション: `./vendor/bin/sail artisan migrate`
+- テスト実行（全体）: `./vendor/bin/sail test`
+- テスト実行（絞り込み）: `./vendor/bin/sail test --filter=TestName`
+- コード整形（Pint）: `./vendor/bin/sail bin pint`
+- キューワーカー起動（手動確認時）: `./vendor/bin/sail artisan queue:work`
+
+### Frontend（`frontend/` 内で実行）
+- 開発サーバー: `npm run dev`（Port 5173）
+- 型チェック & ビルド確認: `npm run build`
+- Lint確認: `npm run lint`
+
+---
+
+## 3. アーキテクチャ・設計規約
+
+### 3.1 Backend（Laravel）
+- **Single Action Controller (`__invoke`) を原則とする**
+  - 1エンドポイント＝1コントローラーとし、コントローラーにビジネスロジックやクエリを直接書かない（Fat Controller禁止）。
+- **責務分離を徹底する**
+  - `app/Http/Requests/`：バリデーション・入力整形
+  - `app/Actions/`：ユースケース単位の処理・`DB::transaction()` 制御
+  - `app/Services/`：外部API連携（Gemini APIクライアント）、忘却曲線スケジュール計算（`SpacedRepetitionService`）、AI利用制限チェック（`AiRateLimiterService`）
+  - `app/Policies/`：すべてのカード・タグ・AIジョブ操作で所有者認可を強制（他ユーザーは403）
+  - `app/Http/Resources/`：JSONレスポンス整形（Eloquentモデルを直接返却しない）
+- **トランザクション必須箇所**
+  - ユーザー登録＋初期プリセット投入
+  - カード＋タグの同時作成・更新
+  - 復習結果のカード更新＋`review_logs` 保存
+  - ゲストデータの初期化・日次リセット
+- **N+1問題対策**
+  - 一覧取得時は `with('tags')` 等のEager Loadingを必ず適用する。
+- **初期プリセットデータの単一ソース化**
+  - `database/data/preset_cards.json`（12件）を正本とし、`SeedPresetCardsAction` を新規登録・ゲストSeeder・ゲストリセットの3箇所で共用する。
+- **セキュリティ・コスト防御**
+  - Gemini APIキーは `backend/.env` (`config('services.gemini.api_key')`) のみで扱い、フロントエンドへ絶対に露出させない。
+  - `is_guest = true` のユーザーは `ai_usage_logs` によりAI生成・採点合計を1日3回までに制限し、超過時は HTTP 429 を返す。
+
+### 3.2 Frontend（React / TypeScript）
+- **TypeScript厳格化**：`any` の使用を禁止する。APIレスポンス型は `frontend/src/types/` に集約する。
+- **API通信の一元化**：`frontend/src/lib/axios.ts` に `withCredentials: true` / `withXSRFToken: true` を設定した共通クライアントを置き、コンポーネント内で直接 `fetch` しない。
+- **データ取得**：サーバー状態は TanStack Query（`useQuery` / `useMutation`）で管理し、更新時は適切にキャッシュを invalidate する。
+- **UI構成の厳守**
+  - かみ砕き表一覧は4列（用語・一言訳・使う場面・罠）に絞り、コード本体は一覧セルに入れず「行クリック時の詳細ドロワー」で表示する。
+  - ローディング・空状態・エラー状態（特に422バリデーション・429ゲスト制限）を必ずUIに反映する。
+
+---
+
+## 4. テスト規約（PR完了の必須条件）
+- バックエンド機能を追加・変更したら、必ず **FeatureテストまたはUnitテスト** をセットで作成し、`./vendor/bin/sail test` が全件パスすることを確認する。
+- **外部APIのモック強制**：テスト内で実際のGemini APIへHTTP通信してはならない。必ず `Http::fake()` または Serviceインターフェースのモックを使用する。
+- 認可テスト（他人のリソースへのアクセスが403になること）と、境界値テスト（忘却曲線の全ステージ遷移・ゲスト1日3回制限の4回目429）を省略しない。
+
+---
+
+## 5. Claude Code 作業進行ルール
+1. **Plan First**：コードを書く前に、変更予定ファイル一覧と設計方針を簡潔に提示し、人間の承認を得てから実装を開始する。
+2. **スコープ厳守**：依頼されたPRの範囲外のファイル修正や、勝手なリファクタリング・パッケージ追加を行わない。
+3. **設計書との整合**：`docs/*.md` と矛盾する点や曖昧な仕様を見つけた場合は、勝手に推測せず人間に確認する。
+4. **秘密情報の保護**：`.env` ファイルの内容を出力・ハードコード・コミットしない。
+5. **完了報告**：作業完了時に「変更ファイル一覧」「実行したテスト・Lintの結果」「ブラウザでの手動確認手順」を報告する。
