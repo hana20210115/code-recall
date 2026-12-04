@@ -1,0 +1,46 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+#[Fillable([
+    'term',
+    'plain_summary',
+    'usage_context',
+    'pitfall',
+    'category',
+    'code_example',
+    'code_explanation',
+    'review_stage',
+    'next_review_at',
+    'last_reviewed_at',
+])]
+class Card extends Model
+{
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'review_stage' => 'integer',
+            'next_review_at' => 'datetime',
+            'last_reviewed_at' => 'datetime',
+        ];
+    }
+
+    /**
+     * このカードを所有するユーザー
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+}
