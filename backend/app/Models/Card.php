@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'term',
@@ -53,5 +54,15 @@ class Card extends Model
     public function tags(): BelongsToMany
     {
         return $this->belongsToMany(Tag::class);
+    }
+
+    /**
+     * このカードの復習履歴一覧
+     *
+     * @return HasMany<ReviewLog, $this>
+     */
+    public function reviewLogs(): HasMany
+    {
+        return $this->hasMany(ReviewLog::class);
     }
 }

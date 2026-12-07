@@ -51,4 +51,14 @@ class User extends Authenticatable
     {
         return $this->hasMany(Tag::class);
     }
+
+    /**
+     * このユーザーの復習履歴一覧
+     *
+     * @return HasMany<ReviewLog, $this>
+     */
+    public function reviewLogs(): HasMany
+    {
+        return $this->hasMany(ReviewLog::class);
+    }
 }
