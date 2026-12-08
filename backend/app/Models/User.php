@@ -61,4 +61,14 @@ class User extends Authenticatable
     {
         return $this->hasMany(ReviewLog::class);
     }
+
+    /**
+     * このユーザーが依頼した AI 下書き生成ジョブ一覧
+     *
+     * @return HasMany<AiGenerationJob, $this>
+     */
+    public function aiGenerationJobs(): HasMany
+    {
+        return $this->hasMany(AiGenerationJob::class);
+    }
 }
