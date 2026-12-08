@@ -71,4 +71,14 @@ class User extends Authenticatable
     {
         return $this->hasMany(AiGenerationJob::class);
     }
+
+    /**
+     * このユーザーの AI 利用記録一覧
+     *
+     * @return HasMany<AiUsageLog, $this>
+     */
+    public function aiUsageLogs(): HasMany
+    {
+        return $this->hasMany(AiUsageLog::class);
+    }
 }
