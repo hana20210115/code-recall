@@ -1,0 +1,122 @@
+[
+  {
+    "term": "Route::get()",
+    "plain_summary": "決まった住所に来た取得の依頼を、担当の処理へ振り分ける",
+    "usage_context": "一覧や詳細など、データを取り出して返すだけの入口（エンドポイント）を routes/api.php に定義するとき。",
+    "pitfall": "/cards/{card} を /cards/today より上に書くと、上から順に照合されるため today がカードIDとして解釈されてしまう。固定の住所は変数入りの住所より先に書く。",
+    "category": "laravel",
+    "code_example": "Route::get('/cards/{card}', ShowCardController::class)\n    ->middleware('auth:sanctum');",
+    "code_explanation": "1行目: GET /cards/{card} への依頼を ShowCardController の __invoke に渡す。引数で Card 型を指定すると、{card} のIDから自動でモデルを取り出してくれる\n2行目: ログイン中のユーザーだけが使えるように制限する",
+    "tags": ["基礎"]
+  },
+  {
+    "term": "with()",
+    "plain_summary": "関連する情報を、まとめて先に読み込んでおく",
+    "usage_context": "カード一覧で各カードのタグも表示するなど、取得した複数件それぞれの関連データを使うとき。",
+    "pitfall": "with() を付けずにループの中で $card->tags を読むと、件数分だけ追加のSQLが発行される（N+1問題）。100件なら101回の問い合わせになる。",
+    "category": "laravel",
+    "code_example": "$cards = Card::with('tags')->get();\nforeach ($cards as $card) {\n    echo $card->tags->count();\n}",
+    "code_explanation": "1行目: カードを取得し、同時に全カード分のタグもまとめて取得する（SQLは合計2回）\n2行目: 取得したカードを1件ずつ処理する\n3行目: タグは読み込み済みなので、ここでは追加のSQLが発行されない\n4行目: ループの終わり",
+    "tags": ["Eloquent", "性能"]
+  },
+  {
+    "term": "DB::transaction()",
+    "plain_summary": "複数の書き込みを「全部成功」か「全部取り消し」のどちらかにまとめる",
+    "usage_context": "カードとタグを同時に保存するときや、復習結果の更新と履歴の保存を一緒に行うときなど、途中で失敗すると中途半端なデータが残る処理。",
+    "pitfall": "中で外部API（AI採点など）を呼ぶと、応答を待つ間ずっとデータベースのロックを握り続けることがある。時間のかかる処理はトランザクションの外で先に済ませる。",
+    "category": "laravel",
+    "code_example": "DB::transaction(function () use ($card, $tagIds) {\n    $card->save();\n    $card->tags()->sync($tagIds);\n});",
+    "code_explanation": "1行目: ここから下の処理を1つのまとまりとして実行する。$card と $tagIds を中で使えるように渡す\n2行目: カード本体を保存する\n3行目: カードに付いているタグを、指定したIDの一覧と同じ状態にそろえる\n4行目: 例外が起きなければ確定（コミット）し、起きれば全部取り消す（ロールバック）",
+    "tags": ["データベース", "安全性"]
+  },
+  {
+    "term": "$request->validated()",
+    "plain_summary": "入力の検査に合格した項目だけを取り出す",
+    "usage_context": "FormRequest に入力ルールを書いたあと、保存処理に渡す値を取り出すとき。",
+    "pitfall": "$request->all() を使うと、ルールに書いていない項目（user_id など）まで混ざり、意図しない列を書き換えられる危険がある。",
+    "category": "laravel",
+    "code_example": "public function __invoke(StoreCardRequest $request): CardResource\n{\n    $card = $request->user()->cards()->create($request->validated());\n    return new CardResource($card);\n}",
+    "code_explanation": "1行目: 引数に StoreCardRequest を指定すると、処理に入る前に入力の検査が自動で行われる（不合格なら422を返す）\n3行目: ルールに書いた項目だけを取り出し、ログイン中ユーザーのカードとして保存する\n4行目: 保存したカードを返却用の形に整えて返す",
+    "tags": ["安全性", "入力検証"]
+  },
+  {
+    "term": "useState",
+    "plain_summary": "画面の中で変わる値を覚えておき、変わったら描き直す",
+    "usage_context": "入力欄の文字、詳細ドロワーの開閉、選択中のカードなど、ユーザーの操作で変わる値を部品の中で持ちたいとき。",
+    "pitfall": "配列を items.push(x) のように直接書き換えても画面は更新されない。必ず更新用の関数に新しい値を渡す。また更新した直後に変数を読んでも、まだ古い値のまま。",
+    "category": "react",
+    "code_example": "const [isOpen, setIsOpen] = useState<boolean>(false);\nconst openDrawer = () => setIsOpen(true);",
+    "code_explanation": "1行目: 開閉状態 isOpen を作る。初期値は false（閉じている）で、値を変えるときは setIsOpen を使う\n2行目: 呼ばれると isOpen を true にする。部品が描き直されてドロワーが開く",
+    "tags": ["フック", "基礎"]
+  },
+  {
+    "term": "useEffect",
+    "plain_summary": "画面を描いたあとに、外部との同期処理を実行する",
+    "usage_context": "ページのタイトルを書き換える、タイマーを開始するなど、描画そのもの以外の処理（副作用）を行うとき。APIからのデータ取得は TanStack Query に任せる。",
+    "pitfall": "依存配列に使っている値を書き忘れると古い値のまま動く。依存配列そのものを省略すると、描画のたびに毎回実行される。",
+    "category": "react",
+    "code_example": "useEffect(() => {\n  document.title = `復習待ち ${dueCount}件`;\n}, [dueCount]);",
+    "code_explanation": "1行目: 描画が終わったあとに実行する処理を登録する\n2行目: ブラウザのタブに表示されるタイトルを書き換える\n3行目: 依存配列。dueCount が変わったときだけ再実行する",
+    "tags": ["フック"]
+  },
+  {
+    "term": "key（リスト表示）",
+    "plain_summary": "並んだ要素それぞれに付ける、変わらない名札",
+    "usage_context": "map() でカード一覧の行を並べるときなど、配列から複数の要素を描くとき。",
+    "pitfall": "配列の順番（index）を key にすると、並べ替えや削除のときに別の行と入力内容や状態が入れ替わってしまう。データベースのIDなど変わらない値を使う。",
+    "category": "react",
+    "code_example": "{cards.map((card) => (\n  <tr key={card.id}>\n    <td>{card.term}</td>\n  </tr>\n))}",
+    "code_explanation": "1行目: カードの配列を1件ずつ表の行に変換する\n2行目: 行ごとに、変わらないカードIDを名札として付ける\n3行目: 用語を表示する\n4〜5行目: 行と変換処理の終わり",
+    "tags": ["基礎"]
+  },
+  {
+    "term": "ユニオン型（|）と型の絞り込み",
+    "plain_summary": "「このどれか」と候補を限定し、条件分岐で一つに決める",
+    "usage_context": "AIジョブの結果のように、成功時と失敗時で持っている項目が違うものを表すとき。",
+    "pitfall": "status を単なる string 型にすると、'complete' のような打ち間違いや、失敗時に存在しない項目の読み取りをコンパイル時に見つけられない。",
+    "category": "typescript",
+    "code_example": "type JobResult =\n  | { status: 'completed'; draft: CardDraft }\n  | { status: 'failed'; errorMessage: string };\nif (result.status === 'failed') {\n  console.error(result.errorMessage);\n}",
+    "code_explanation": "1〜3行目: 成功の形（draft を持つ）と失敗の形（errorMessage を持つ）のどちらか、という型を作る\n4行目: status の値で分岐する\n5行目: この中では失敗の形だと確定しているので、errorMessage を安全に読める\n6行目: 分岐の終わり",
+    "tags": ["型"]
+  },
+  {
+    "term": "unknown",
+    "plain_summary": "中身がまだ分からない値。確かめるまで使わせない型",
+    "usage_context": "catch で受け取ったエラーや外部から受け取ったJSONなど、型が保証されていない値を受け取るとき。",
+    "pitfall": "any にすると型チェックが丸ごと無効になり、存在しないプロパティを読んでも実行するまで気づけない。このプロジェクトでは any は使用禁止。",
+    "category": "typescript",
+    "code_example": "try {\n  await saveCard(input);\n} catch (error: unknown) {\n  if (error instanceof Error) {\n    alert(error.message);\n  }\n}",
+    "code_explanation": "1〜2行目: カードの保存を試す\n3行目: 失敗したときのエラーを unknown として受け取る（中身はまだ確かめていない）\n4行目: Error の仲間かどうかを確かめる\n5行目: 確かめたあとなので message を安全に読める\n6〜7行目: 分岐と catch の終わり",
+    "tags": ["型", "安全性"]
+  },
+  {
+    "term": "??（null合体演算子）",
+    "plain_summary": "左の値が存在しないときだけ、右の代わりの値を使う",
+    "usage_context": "画面から送られた検索条件や配列のキーが無いかもしれない場面で、初期値を決めておきたいとき。",
+    "pitfall": "?? が右の値を使うのは null と未定義のときだけ。空文字や 0 は「値がある」と判定されるので、それらも置き換えたいなら ?: を使う。",
+    "category": "php",
+    "code_example": "$perPage = $request->query('per_page') ?? 20;\n$name = $user?->name ?? 'ゲスト';",
+    "code_explanation": "1行目: 1ページあたりの件数が指定されていなければ 20 件にする\n2行目: ユーザーが null でもエラーにせず（?-> はnull安全演算子）、名前が無ければ「ゲスト」を使う",
+    "tags": ["基礎"]
+  },
+  {
+    "term": "LEFT JOIN",
+    "plain_summary": "左の表の行は全部残し、右の表から合う行をくっつける",
+    "usage_context": "タグごとのカード件数を出すときなど、相手が0件の行も結果に残したいとき。",
+    "pitfall": "INNER JOIN にすると相手が見つからない行が消え、カードが0件のタグが一覧から漏れる。また WHERE で右の表の列を条件にすると、結果は INNER JOIN と同じになってしまう。",
+    "category": "sql",
+    "code_example": "SELECT tags.name, COUNT(card_tag.card_id) AS cards_count\nFROM tags\nLEFT JOIN card_tag ON card_tag.tag_id = tags.id\nGROUP BY tags.id, tags.name;",
+    "code_explanation": "1行目: タグ名と、紐付いたカードの数を取り出す（相手が無い行は NULL になり 0 件と数えられる）\n2行目: 基準となる左の表はタグ\n3行目: 中間表を左結合する。カードが1件も無いタグも結果に残る\n4行目: タグごとにまとめて数える",
+    "tags": ["データベース"]
+  },
+  {
+    "term": "git stash",
+    "plain_summary": "作業途中の変更を一時的に棚へしまい、作業場所をきれいにする",
+    "usage_context": "作業の途中で急ぎの修正が入り、まだコミットしたくない変更を残したまま別のブランチへ移りたいとき。",
+    "pitfall": "新しく作ったばかりの（まだ追跡されていない）ファイルは -u を付けないとしまわれない。しまったことを忘れて溜め込みやすいので git stash list で確認する。",
+    "category": "git",
+    "code_example": "git stash push -u -m \"カード一覧の作業途中\"\ngit switch main\ngit switch feat/cards-table\ngit stash pop",
+    "code_explanation": "1行目: 新規ファイルも含めて変更をしまい、目印のメモを付ける\n2行目: 作業場所がきれいになったので、別のブランチへ移動できる\n3行目: 急ぎの対応が終わったら元のブランチへ戻る\n4行目: しまっておいた変更を取り出して元に戻す（取り出した分は棚から消える）",
+    "tags": ["基礎"]
+  }
+]
