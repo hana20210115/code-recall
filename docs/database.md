@@ -96,9 +96,15 @@ erDiagram
 | `name` | VARCHAR(100) | NO | - | - | 表示名 |
 | `email` | VARCHAR(255) | NO | - | UNIQUE | メールアドレス |
 | `password` | VARCHAR(255) | NO | - | - | ハッシュ化パスワード |
-| `is_guest` | BOOLEAN | NO | `false` | INDEX | ゲスト体験用アカウント判定フラグ |
+| `is_guest` | BOOLEAN | NO | `false` | INDEX | ゲストログインで訪問者ごとに作成される一時ユーザーかどうか（期限切れゲストの削除・AI利用の全体上限の集計にも使用） |
 | `created_at` | TIMESTAMP | YES | NULL | - | 作成日時 |
 | `updated_at` | TIMESTAMP | YES | NULL | - | 更新日時 |
+
+- **ゲストユーザーの作り方**：`CreateGuestUserAction` がゲストログインのたびに1人作成する。
+  - `name`：`ゲストユーザー`
+  - `email`：`guest-{UUID}@example.com`（`email` は UNIQUE のため毎回異なる値にする。`example.com` は例示用の予約ドメイン）
+  - `password`：32文字のランダム文字列をハッシュ化して保存する（ゲストはパスワードでログインしないため、誰にも分からない値にする）
+  - 作成から24時間以上経過したゲストは、毎日 04:00 JST に削除される。
 
 ### 2.2 `cards`（かみ砕きカード）
 | カラム名 | 型 | NULL | デフォルト | 制約・インデックス | 説明 |
@@ -169,7 +175,7 @@ erDiagram
 | `id` | BIGINT UNSIGNED | NO | AUTO_INCREMENT | PK | ログID |
 | `user_id` | BIGINT UNSIGNED | NO | - | FK (`users.id` CASCADE) | ユーザーID |
 | `action_type` | VARCHAR(20) | NO | - | - | `generate`（下書き生成） / `grade`（回答採点） |
-| `created_at` | TIMESTAMP | NO | CURRENT_TIMESTAMP | INDEX (`user_id`, `created_at`) | 実行日時（ゲストの日次3回制限チェックに使用） |
+| `created_at` | TIMESTAMP | NO | CURRENT_TIMESTAMP | INDEX (`user_id`, `created_at`) | 実行日時（ゲスト本人の1日3回制限と、全ゲスト合計の1日100回上限のチェックに使用） |
 
 ### 2.8 Laravel標準テーブル
 - `jobs`, `failed_jobs`（Laravel Queue Database Driver用）
@@ -179,6 +185,6 @@ erDiagram
 ## 3. 初期プリセットデータの管理方針
 - `database/data/preset_cards.json` にLaravel／React基礎カード（12件）を単一ソースとして管理する。
 - 以下の3箇所から同じ `SeedPresetCardsAction` を呼び出して利用する：
-  1. 新規ユーザー登録時（`next_review_at` は翌日に設定）
-  2. ゲストユーザー初回Seeder実行時（うち3〜4件は `next_review_at` を過去日時に設定し、即座に復習テストを体験可能にする）
-  3. ゲストユーザーのデータ初期化実行時／日次バッチリセット時
+  1. 新規ユーザー登録時（全件の `next_review_at` を翌日に設定）
+  2. ゲストログインでゲストユーザーを作成したとき（`CreateGuestUserAction` 経由。先頭3件の `next_review_at` を過去日時に設定し、即座に復習テストを体験可能にする）
+  3. ゲストの「デモデータ初期化」実行時（そのゲストのカード・タグ・復習履歴を削除してから、2. と同じく先頭3件を過去日時にして再投入する）
