@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\MeController;
 use App\Http\Controllers\Auth\RegisterController;
 use Illuminate\Support\Facades\Route;
@@ -9,6 +10,7 @@ Route::prefix('v1')->group(function () {
 
     // ログインなしで使える API
     Route::post('/auth/register', RegisterController::class);
+    Route::post('/auth/login', LoginController::class);
 
     // ログインが必要な API
     Route::middleware('auth:sanctum')->group(function () {
