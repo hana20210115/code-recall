@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Auth\GuestLoginController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\MeController;
@@ -12,6 +13,8 @@ Route::prefix('v1')->group(function () {
     // ログインなしで使える API
     Route::post('/auth/register', RegisterController::class);
     Route::post('/auth/login', LoginController::class);
+    // 同じIPアドレスから1時間5回まで（制限の中身は AppServiceProvider の RateLimiter::for('guest-login')）
+    Route::post('/auth/guest-login', GuestLoginController::class)->middleware('throttle:guest-login');
 
     // ログインが必要な API
     Route::middleware('auth:sanctum')->group(function () {
