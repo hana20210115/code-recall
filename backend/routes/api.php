@@ -5,6 +5,7 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\MeController;
 use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\Guest\ResetGuestDataController;
 use Illuminate\Support\Facades\Route;
 
 // すべての API は /api/v1 から始める（/api は bootstrap/app.php で自動的に付く）
@@ -20,5 +21,7 @@ Route::prefix('v1')->group(function () {
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/auth/logout', LogoutController::class);
         Route::get('/auth/me', MeController::class);
+
+        Route::post('/guest/reset', ResetGuestDataController::class);
     });
 });
