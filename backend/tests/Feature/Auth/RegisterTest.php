@@ -23,10 +23,8 @@ class RegisterTest extends TestCase
     {
         parent::setUp();
 
-        // Sanctum は「フロントエンド（許可したドメイン）からのリクエスト」にだけセッションを使わせる。
-        // 許可ドメイン（config/sanctum.php の stateful。例：localhost:5173）の先頭を Referer に付けて、SPA からのリクエストとして送る。
-        $frontendDomain = config('sanctum.stateful')[0];
-        $this->withHeader('Referer', 'http://'.$frontendDomain);
+        // セッションを使うため、SPA からのリクエストとして送る（tests/TestCase.php）
+        $this->withSpaReferer();
     }
 
     /**
