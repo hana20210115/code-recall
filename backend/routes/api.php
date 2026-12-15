@@ -1,8 +1,27 @@
 <?php
 
-use Illuminate\Http\Request;
+use App\Http\Controllers\Auth\GuestLoginController;
+use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\LogoutController;
+use App\Http\Controllers\Auth\MeController;
+use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\Guest\ResetGuestDataController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/user', function (Request $request) {
-    return $request->user();
-})->middleware('auth:sanctum');
+// すべての API は /api/v1 から始める（/api は bootstrap/app.php で自動的に付く）
+Route::prefix('v1')->group(function () {
+
+    // ログインなしで使える API
+    Route::post('/auth/register', RegisterController::class);
+    Route::post('/auth/login', LoginController::class);
+    // 同じIPアドレスから1時間5回まで（制限の中身は AppServiceProvider の RateLimiter::for('guest-login')）
+    Route::post('/auth/guest-login', GuestLoginController::class)->middleware('throttle:guest-login');
+
+    // ログインが必要な API
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::post('/auth/logout', LogoutController::class);
+        Route::get('/auth/me', MeController::class);
+
+        Route::post('/guest/reset', ResetGuestDataController::class);
+    });
+});
