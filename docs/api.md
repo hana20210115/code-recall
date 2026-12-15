@@ -62,7 +62,81 @@
 
 ## 3. 主要リクエスト／レスポンス例
 
-### 3.1 `POST /api/v1/ai/cards/generate`（非同期生成開始）
+### 3.1 `POST /api/v1/auth/register`（新規登録）
+**Request**
+```json
+{
+  "name": "山田太郎",
+  "email": "taro@example.com",
+  "password": "password123",
+  "password_confirmation": "password123"
+}
+```
+- `name`：必須・100文字以内
+- `email`：必須・メール形式・登録済みのアドレスは不可
+- `password`：必須・8文字以上・`password_confirmation`（画面の「パスワード確認」欄）と一致すること
+
+**Response (`201 Created`)**：登録したユーザーでそのままログイン状態になる（初期プリセット12件を投入済み・今日の復習は0件）
+```json
+{
+  "data": {
+    "id": 1,
+    "name": "山田太郎",
+    "email": "taro@example.com",
+    "is_guest": false
+  }
+}
+```
+
+### 3.2 `POST /api/v1/auth/login`（ログイン）
+**Request**
+```json
+{
+  "email": "taro@example.com",
+  "password": "password123"
+}
+```
+**Response (`200 OK`)**：3.1 と同じ形式のユーザー情報
+
+**Response (`422 Unprocessable Entity`)**：メールアドレス未登録・パスワード違いのどちらでも同じメッセージを返す（登録済みのアドレスを他人に知られないため）
+```json
+{
+  "message": "メールアドレスまたはパスワードが正しくありません。",
+  "errors": {
+    "email": ["メールアドレスまたはパスワードが正しくありません。"]
+  }
+}
+```
+
+### 3.3 `POST /api/v1/auth/guest-login`（ゲストログイン）
+**Request**：本文なし
+
+**Response (`201 Created`)**：訪問者専用のゲストを新しく作り、そのままログイン状態になる（プリセット12件・うち3件が今日の復習）
+```json
+{
+  "data": {
+    "id": 42,
+    "name": "ゲストユーザー",
+    "email": "guest-9d4f1a2b-8c3e-4e11-a761-3b8f91c2a001@example.com",
+    "is_guest": true
+  }
+}
+```
+**Response (`429 Too Many Requests`)**：同じIPアドレスから1時間に6回目以降。`Retry-After` ヘッダーに、再び使えるまでの秒数が入る
+```json
+{
+  "message": "短時間にゲストログインが続いたため、しばらく時間をおいてから再度お試しください。"
+}
+```
+
+### 3.4 その他の認証・ゲスト管理API
+| Endpoint | 成功時 | 主なエラー |
+| :--- | :--- | :--- |
+| `POST /api/v1/auth/logout` | `204 No Content`（セッション破棄） | `401`：未ログイン |
+| `GET /api/v1/auth/me` | `200 OK`：3.1 と同じ形式のユーザー情報（残りAI回数は PR #4 で追加予定） | `401`：未ログイン |
+| `POST /api/v1/guest/reset` | `204 No Content`（自分のカード・タグ・復習履歴を初期状態へ戻す。AI利用記録は残す） | `401`：未ログイン／`403`：ゲスト以外（`"message": "デモデータの初期化は、ゲストユーザーのみ利用できます。"`） |
+
+### 3.5 `POST /api/v1/ai/cards/generate`（非同期生成開始）
 **Request**
 ```json
 {
@@ -79,7 +153,7 @@
 }
 ```
 
-### 3.2 `GET /api/v1/ai/cards/jobs/{jobId}`（完了時）
+### 3.6 `GET /api/v1/ai/cards/jobs/{jobId}`（完了時）
 **Response (`200 OK`)**
 ```json
 {
@@ -101,7 +175,7 @@
 }
 ```
 
-### 3.3 `POST /api/v1/reviews/{card}/submit`（記述テスト採点）
+### 3.7 `POST /api/v1/reviews/{card}/submit`（記述テスト採点）
 **Request**
 ```json
 {
