@@ -8,6 +8,7 @@ use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\Card\DeleteCardController;
 use App\Http\Controllers\Card\ShowCardController;
 use App\Http\Controllers\Card\StoreCardController;
+use App\Http\Controllers\Card\UpdateCardController;
 use App\Http\Controllers\Guest\ResetGuestDataController;
 use Illuminate\Support\Facades\Route;
 
@@ -30,6 +31,7 @@ Route::prefix('v1')->group(function () {
         // かみ砕きカード（{card} の ID から Card モデルが自動で取り出される。見つからなければ 404）
         Route::post('/cards', StoreCardController::class);
         Route::get('/cards/{card}', ShowCardController::class);
+        Route::put('/cards/{card}', UpdateCardController::class);
         Route::delete('/cards/{card}', DeleteCardController::class);
     });
 });
