@@ -11,6 +11,8 @@ use App\Http\Controllers\Card\ShowCardController;
 use App\Http\Controllers\Card\StoreCardController;
 use App\Http\Controllers\Card\UpdateCardController;
 use App\Http\Controllers\Guest\ResetGuestDataController;
+use App\Http\Controllers\Tag\IndexTagController;
+use App\Http\Controllers\Tag\StoreTagController;
 use Illuminate\Support\Facades\Route;
 
 // すべての API は /api/v1 から始める（/api は bootstrap/app.php で自動的に付く）
@@ -35,5 +37,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/cards/{card}', ShowCardController::class);
         Route::put('/cards/{card}', UpdateCardController::class);
         Route::delete('/cards/{card}', DeleteCardController::class);
+
+        // タグ
+        Route::get('/tags', IndexTagController::class);
+        Route::post('/tags', StoreTagController::class);
     });
 });
