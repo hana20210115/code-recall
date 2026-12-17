@@ -4,9 +4,11 @@
 - **ベースURL**：`/api/v1`
 - **認証方式**：Laravel Sanctum（SPA Cookie認証）。ログイン前に `GET /sanctum/csrf-cookie` を実行。
 - **Content-Type**：`application/json`
+- **日時**：ISO 8601 形式の文字列で、UTC（`+00:00`）で返す（例：`"2026-12-18T03:07:11+00:00"`）。日本時間への変換はフロントエンドで行う。
 - **エラーレスポンス形式**：
   - `401 Unauthorized`：未認証
   - `403 Forbidden`：他ユーザーのリソースへのアクセス（Policy拒否）
+  - `404 Not Found`：存在しないリソース（URL の `{card}` や `{tag}` に存在しないIDを指定したとき）
   - `422 Unprocessable Entity`：バリデーションエラー（Laravel標準 `message` + `errors`）
   - `429 Too Many Requests`：ゲストのAI利用回数制限超過（本人1日3回／全ゲスト合計1日100回）、またはゲストログインの回数制限超過（同一IPから1時間5回）
 
@@ -32,10 +34,10 @@
 ### 2.3 かみ砕きカード（CRUD・検索）
 | Method | Endpoint | 認証 | 説明 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/cards` | 必要 | カード一覧取得。クエリ：`q`（キーワード）, `category`, `tag_id`, `stage`, `per_page`, `page` |
+| `GET` | `/api/v1/cards` | 必要 | カード一覧取得（新しい順・ページ分け。`per_page` は初期値20・最大50）。クエリ：`q`（キーワード）, `category`, `tag_id`, `stage`, `per_page`, `page` |
 | `POST` | `/api/v1/cards` | 必要 | カード新規作成（タグ同時紐付け対応・トランザクション実行） |
 | `GET` | `/api/v1/cards/{card}` | 必要 | カード詳細取得（Policy認可） |
-| `PUT` | `/api/v1/cards/{card}` | 必要 | カード更新（Policy認可・タグ同期） |
+| `PUT` | `/api/v1/cards/{card}` | 必要 | カード更新（Policy認可・タグ同期）。全体の置き換えとして扱い、省略した任意項目は null、タグは送った一覧と同じ状態にそろえる |
 | `DELETE` | `/api/v1/cards/{card}` | 必要 | カード削除（Policy認可） |
 
 ### 2.4 タグ管理
@@ -43,7 +45,7 @@
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/tags` | 必要 | ログインユーザーのタグ一覧取得（紐付きカード数 `cards_count` 付き） |
 | `POST` | `/api/v1/tags` | 必要 | タグ新規作成 |
-| `DELETE` | `/api/v1/tags/{tag}` | 必要 | タグ削除（Policy認可） |
+| `DELETE` | `/api/v1/tags/{tag}` | 必要 | タグ削除（Policy認可）。カード自体は残り、紐付けだけが外れる |
 
 ### 2.5 AI自動下書き生成（非同期Queue）
 | Method | Endpoint | 認証 | 説明 |
@@ -136,7 +138,169 @@
 | `GET /api/v1/auth/me` | `200 OK`：3.1 と同じ形式のユーザー情報（残りAI回数は PR #4 で追加予定） | `401`：未ログイン |
 | `POST /api/v1/guest/reset` | `204 No Content`（自分のカード・タグ・復習履歴を初期状態へ戻す。AI利用記録は残す） | `401`：未ログイン／`403`：ゲスト以外（`"message": "デモデータの初期化は、ゲストユーザーのみ利用できます。"`） |
 
-### 3.5 `POST /api/v1/ai/cards/generate`（非同期生成開始）
+### 3.5 `GET /api/v1/cards`（カード一覧・検索・絞り込み）
+**クエリ**（すべて省略可。`?stage=` のように空の値は「絞り込みなし」として扱う）
+| クエリ | 決まり | 説明 |
+| :--- | :--- | :--- |
+| `q` | 文字列・100文字以内 | 用語（`term`）・一言訳（`plain_summary`）・使う場面（`usage_context`）のどれかに含まれるカードに絞る（部分一致・大文字小文字は区別しない。`%` や `_` もただの文字として検索する） |
+| `category` | `laravel` / `php` / `react` / `typescript` / `sql` / `git` / `design` / `other` | カテゴリで絞る |
+| `tag_id` | 整数 | そのタグが付いたカードに絞る（他人のタグや存在しないタグのIDは、エラーにせず0件を返す） |
+| `stage` | 整数・`0`〜`5` | 忘却曲線のステージで絞る |
+| `per_page` | 整数・`1`〜`50` | 1ページあたりの件数（省略時は20） |
+| `page` | 整数・1以上 | ページ番号（省略時は1） |
+
+**Response (`200 OK`)**：自分のカードだけを新しい順に返す（Laravel 標準のページネーション形式。`links` には今の検索条件が引き継がれる）
+```json
+{
+  "data": [
+    {
+      "id": 15,
+      "term": "with()",
+      "plain_summary": "関連する情報を、まとめて先に読み込んでおく",
+      "usage_context": "カード一覧で各カードのタグも表示するなど、取得した複数件それぞれの関連データを使うとき。",
+      "pitfall": "with() を付けずにループの中で $card->tags を読むと、件数分だけ追加のSQLが発行される（N+1問題）。",
+      "category": "laravel",
+      "code_example": "$cards = Card::with('tags')->get();",
+      "code_explanation": "1行目: カードを取得し、同時に全カード分のタグもまとめて取得する",
+      "review_stage": 0,
+      "next_review_at": "2026-12-18T03:07:11+00:00",
+      "last_reviewed_at": null,
+      "tags": [
+        { "id": 12, "name": "Eloquent" }
+      ],
+      "created_at": "2026-12-17T03:07:11+00:00",
+      "updated_at": "2026-12-17T03:07:11+00:00"
+    }
+  ],
+  "links": {
+    "first": "http://localhost/api/v1/cards?category=laravel&page=1",
+    "last": "http://localhost/api/v1/cards?category=laravel&page=1",
+    "prev": null,
+    "next": null
+  },
+  "meta": {
+    "current_page": 1,
+    "from": 1,
+    "last_page": 1,
+    "links": ["（ページ番号ボタン用のリンク一覧。省略）"],
+    "path": "http://localhost/api/v1/cards",
+    "per_page": 20,
+    "to": 1,
+    "total": 1
+  }
+}
+```
+- 一覧でも `code_example` などの全項目を返す。表にコード本体を出さないのはフロントエンド側で行う。
+- 持ち主の `user_id` は返さない。
+
+**Response (`422 Unprocessable Entity`)**：`category` が8種類以外、`stage` が0〜5以外、`per_page` が1〜50以外など
+
+### 3.6 `POST /api/v1/cards`（作成） ／ `PUT /api/v1/cards/{card}`（更新）
+作成と更新で、同じ本文と入力ルールを使う。
+
+**Request**
+```json
+{
+  "term": "with()",
+  "plain_summary": "関連する情報を、まとめて先に読み込んでおく",
+  "usage_context": "カード一覧で各カードのタグも表示するなど、取得した複数件それぞれの関連データを使うとき。",
+  "pitfall": "with() を付けずにループの中で $card->tags を読むと、件数分だけ追加のSQLが発行される（N+1問題）。",
+  "category": "laravel",
+  "code_example": "$cards = Card::with('tags')->get();",
+  "code_explanation": "1行目: カードを取得し、同時に全カード分のタグもまとめて取得する",
+  "tags": ["Eloquent", "性能"]
+}
+```
+| 項目 | 決まり |
+| :--- | :--- |
+| `term` | 必須・120文字以内 |
+| `plain_summary` | 必須・255文字以内 |
+| `usage_context` | 必須・1000文字以内 |
+| `pitfall` | 任意（null 可）・1000文字以内 |
+| `category` | 必須・`laravel` / `php` / `react` / `typescript` / `sql` / `git` / `design` / `other` のどれか |
+| `code_example` | 任意（null 可）・5000文字以内 |
+| `code_explanation` | 任意（null 可）・5000文字以内 |
+| `tags` | 任意（省略・`null`・`[]` ならタグなし）・最大10個 |
+| `tags.*` | タグ名・必須・50文字以内・同じ名前を2回送れない（大文字小文字の違いだけでも同じ名前とみなす） |
+
+- **タグの付け方**：タグ名で送る。同じユーザーに同じ名前のタグがあれば使い回し、なければ新しく作る（他人のタグは使わない）。カードのタグは、送った一覧と同じ状態にそろえる（一覧にないタグは外れる。外れたタグ自体は残る）。
+- **忘却曲線の状態**：`review_stage`・`next_review_at`・`last_reviewed_at` は受け付けない（送っても無視する）。作成時は Stage 0・次回復習は1日後になる。更新では変わらない（変えるのは復習APIだけ）。
+- **更新（PUT）は全体の置き換え**：省略した任意項目（`pitfall`・`code_example`・`code_explanation`）は null になり、`tags` を省略するとタグがすべて外れる。画面のフォームからは、いつも全項目を送る。
+- カードとタグの保存は、1つのトランザクションで行う（途中で失敗すると、どちらも保存されない）。
+
+**Response (`201 Created`／更新時は `200 OK`)**：3.5 の `data` の1件と同じ形のカード（タグ付き）
+```json
+{
+  "data": {
+    "id": 15,
+    "term": "with()",
+    "...": "（3.5 と同じ項目）",
+    "review_stage": 0,
+    "next_review_at": "2026-12-18T03:07:11+00:00",
+    "last_reviewed_at": null,
+    "tags": [
+      { "id": 12, "name": "Eloquent" },
+      { "id": 13, "name": "性能" }
+    ]
+  }
+}
+```
+
+**Response (`422 Unprocessable Entity`)**：必須項目がない、文字数オーバー、カテゴリが8種類以外、タグが11個以上、タグ名の重複など
+
+### 3.7 その他のカードAPI
+| Endpoint | 成功時 | 主なエラー |
+| :--- | :--- | :--- |
+| `GET /api/v1/cards/{card}` | `200 OK`：3.6 と同じ形式のカード（タグ付き） | `401`：未ログイン／`403`：他人のカード／`404`：存在しないID |
+| `DELETE /api/v1/cards/{card}` | `204 No Content`（タグとの紐付けと、そのカードの復習履歴も一緒に消える。タグ自体は残る） | `401`：未ログイン／`403`：他人のカード／`404`：存在しないID |
+
+※ `PUT /api/v1/cards/{card}` も、`403`・`404` は同じ。入力チェックは認可より先に行うため、他人のカードに不正な本文を送ると `422` が先に返る（カードの中身は返さず、変更もしない）。
+
+### 3.8 タグAPI
+**`GET /api/v1/tags`**：自分のタグを名前順に全件返す（ページ分けなし）。`cards_count` は、そのタグが付いた自分のカードの数。
+
+**Response (`200 OK`)**
+```json
+{
+  "data": [
+    { "id": 12, "name": "Eloquent", "cards_count": 1 },
+    { "id": 13, "name": "設計", "cards_count": 0 }
+  ]
+}
+```
+
+**`POST /api/v1/tags`**
+
+**Request**
+```json
+{
+  "name": "設計"
+}
+```
+- `name`：必須・50文字以内・自分のタグの中で同じ名前は不可（大文字小文字の違いだけでも同じ名前とみなす）。他人が同じ名前のタグを持っていても作れる。
+
+**Response (`201 Created`)**：一覧と同じ形（作ったばかりなので `cards_count` は 0）
+```json
+{
+  "data": { "id": 13, "name": "設計", "cards_count": 0 }
+}
+```
+
+**Response (`422 Unprocessable Entity`)**：同じ名前のタグがすでにある場合など（メッセージは PR #11 で日本語化するまで英語）
+```json
+{
+  "message": "The name has already been taken.",
+  "errors": {
+    "name": ["The name has already been taken."]
+  }
+}
+```
+
+| Endpoint | 成功時 | 主なエラー |
+| :--- | :--- | :--- |
+| `DELETE /api/v1/tags/{tag}` | `204 No Content`（カード自体は残り、紐付けだけが外れる） | `401`：未ログイン／`403`：他人のタグ／`404`：存在しないID |
+
+### 3.9 `POST /api/v1/ai/cards/generate`（非同期生成開始）
 **Request**
 ```json
 {
@@ -153,7 +317,7 @@
 }
 ```
 
-### 3.6 `GET /api/v1/ai/cards/jobs/{jobId}`（完了時）
+### 3.10 `GET /api/v1/ai/cards/jobs/{jobId}`（完了時）
 **Response (`200 OK`)**
 ```json
 {
@@ -175,7 +339,7 @@
 }
 ```
 
-### 3.7 `POST /api/v1/reviews/{card}/submit`（記述テスト採点）
+### 3.11 `POST /api/v1/reviews/{card}/submit`（記述テスト採点）
 **Request**
 ```json
 {
