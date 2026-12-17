@@ -4,6 +4,7 @@ namespace App\Actions;
 
 use App\Models\Card;
 use App\Models\User;
+use App\Services\SpacedRepetitionService;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -13,14 +14,9 @@ use Illuminate\Support\Facades\DB;
  */
 class CreateCardAction
 {
-    /**
-     * 新規作成したカードの、次回復習までの日数（docs/requirements.md §3.5 の「新規作成時：次回 +1日後」）
-     * TODO: PR #4 で SpacedRepetitionService の計算に置き換える
-     */
-    const FIRST_REVIEW_INTERVAL_DAYS = 1;
-
     public function __construct(
         private SyncCardTagsAction $syncCardTagsAction,
+        private SpacedRepetitionService $spacedRepetitionService,
     ) {}
 
     /**
@@ -31,9 +27,10 @@ class CreateCardAction
     public function execute(User $user, array $cardData, array $tagNames): Card
     {
         $card = DB::transaction(function () use ($user, $cardData, $tagNames) {
-            // 忘却曲線の状態は入力では受け取らず、ここで「ステージ0・次回は1日後」に決める
+            // 忘却曲線の状態は入力では受け取らず、ここで決める。
+            // ステージは0から始め、次回復習日（今から1日後）は SpacedRepetitionService で計算する
             $cardData['review_stage'] = 0;
-            $cardData['next_review_at'] = now()->addDays(self::FIRST_REVIEW_INTERVAL_DAYS);
+            $cardData['next_review_at'] = $this->spacedRepetitionService->firstReviewAt(now());
 
             $card = $user->cards()->create($cardData);
 
