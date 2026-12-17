@@ -5,7 +5,15 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\MeController;
 use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\Card\DeleteCardController;
+use App\Http\Controllers\Card\IndexCardController;
+use App\Http\Controllers\Card\ShowCardController;
+use App\Http\Controllers\Card\StoreCardController;
+use App\Http\Controllers\Card\UpdateCardController;
 use App\Http\Controllers\Guest\ResetGuestDataController;
+use App\Http\Controllers\Tag\DeleteTagController;
+use App\Http\Controllers\Tag\IndexTagController;
+use App\Http\Controllers\Tag\StoreTagController;
 use Illuminate\Support\Facades\Route;
 
 // すべての API は /api/v1 から始める（/api は bootstrap/app.php で自動的に付く）
@@ -23,5 +31,17 @@ Route::prefix('v1')->group(function () {
         Route::get('/auth/me', MeController::class);
 
         Route::post('/guest/reset', ResetGuestDataController::class);
+
+        // かみ砕きカード（{card} の ID から Card モデルが自動で取り出される。見つからなければ 404）
+        Route::get('/cards', IndexCardController::class);
+        Route::post('/cards', StoreCardController::class);
+        Route::get('/cards/{card}', ShowCardController::class);
+        Route::put('/cards/{card}', UpdateCardController::class);
+        Route::delete('/cards/{card}', DeleteCardController::class);
+
+        // タグ
+        Route::get('/tags', IndexTagController::class);
+        Route::post('/tags', StoreTagController::class);
+        Route::delete('/tags/{tag}', DeleteTagController::class);
     });
 });

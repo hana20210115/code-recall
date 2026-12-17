@@ -28,6 +28,11 @@ class Card extends Model
     use HasFactory;
 
     /**
+     * カテゴリとして選べる値（docs/database.md の cards.category。入力チェックと一覧の絞り込みで使う）
+     */
+    const CATEGORIES = ['laravel', 'php', 'react', 'typescript', 'sql', 'git', 'design', 'other'];
+
+    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>
