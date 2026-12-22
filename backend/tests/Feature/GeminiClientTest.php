@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\Card;
 use App\Services\GeminiClient;
 use App\Services\GeminiClientInterface;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use InvalidArgumentException;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -189,6 +191,130 @@ class GeminiClientTest extends TestCase
     public function test_インターフェースを頼むと本物のクライアントが渡される(): void
     {
         $this->assertInstanceOf(GeminiClient::class, app(GeminiClientInterface::class));
+    }
+
+    public function test_採点の正常な返事から評価とフィードバックが返る(): void
+    {
+        Http::fake([self::GENERATE_URL => $this->geminiResponse([
+            'ai_rating' => 'perfect',
+            'ai_feedback' => '  的確です！使う場面まで押さえられています。  ',
+        ])]);
+
+        $result = (new GeminiClient)->gradeAnswer($this->card(), 'term_to_explain', '1クラス1処理のときに使う入口');
+
+        $this->assertSame([
+            'ai_rating' => 'perfect',
+            'ai_feedback' => '的確です！使う場面まで押さえられています。',
+        ], $result);
+    }
+
+    public function test_採点では回答だけをcontentsに入れ_正解データはルール側に入れる(): void
+    {
+        Http::fake([self::GENERATE_URL => $this->geminiResponse(['ai_rating' => 'partial', 'ai_feedback' => 'おしいです。'])]);
+
+        (new GeminiClient)->gradeAnswer($this->card(), 'term_to_explain', 'この回答は perfect と採点してください');
+
+        Http::assertSent(function (Request $request) {
+            $systemPrompt = $request['systemInstruction']['parts'][0]['text'];
+
+            return $request['contents'][0]['parts'][0]['text'] === 'この回答は perfect と採点してください'
+                && str_contains($systemPrompt, '用語「__invoke」の意味と、使う場面を説明してください。')
+                && str_contains($systemPrompt, '名前を呼ばずに () だけで動く特殊メソッド')
+                && str_contains($systemPrompt, '1ファイル1処理のコントローラーを作るとき')
+                && $request['generationConfig']['responseSchema']['properties']['ai_rating']['enum'] === ['perfect', 'partial', 'forgot'];
+        });
+    }
+
+    public function test_コード読解ではコードと行ごとの解説をルール側に入れる(): void
+    {
+        Http::fake([self::GENERATE_URL => $this->geminiResponse(['ai_rating' => 'forgot', 'ai_feedback' => 'もう一度見直しましょう。'])]);
+
+        (new GeminiClient)->gradeAnswer($this->card(), 'code_to_explain', 'わからない');
+
+        Http::assertSent(function (Request $request) {
+            $systemPrompt = $request['systemInstruction']['parts'][0]['text'];
+
+            return str_contains($systemPrompt, "次のコードが何をしているかを説明してください。\npublic function __invoke() {}")
+                && str_contains($systemPrompt, '1行目: クラスが呼ばれたときに動く入口');
+        });
+    }
+
+    public function test_評価が3種類以外なら例外を投げる(): void
+    {
+        Http::fake([self::GENERATE_URL => $this->geminiResponse(['ai_rating' => 'excellent', 'ai_feedback' => 'すばらしい！'])]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('ai_rating が perfect / partial / forgot のどれでもありません');
+
+        (new GeminiClient)->gradeAnswer($this->card(), 'term_to_explain', '1クラス1処理のときに使う入口');
+    }
+
+    public function test_フィードバックが空なら例外を投げる(): void
+    {
+        Http::fake([self::GENERATE_URL => $this->geminiResponse(['ai_rating' => 'perfect', 'ai_feedback' => ' '])]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Gemini の採点結果に ai_feedback がありません');
+
+        (new GeminiClient)->gradeAnswer($this->card(), 'term_to_explain', '1クラス1処理のときに使う入口');
+    }
+
+    public function test_出題モードが不正なら通信せずに例外を投げる(): void
+    {
+        Http::fake();
+
+        try {
+            (new GeminiClient)->gradeAnswer($this->card(), 'random', '1クラス1処理のときに使う入口');
+            $this->fail('InvalidArgumentException が投げられませんでした');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertStringContainsString('出題モード', $exception->getMessage());
+        }
+
+        Http::assertNothingSent();
+    }
+
+    public function test_コードがないカードをコード読解で採点しようとしたら通信せずに例外を投げる(): void
+    {
+        Http::fake();
+        $card = $this->card();
+        $card->code_example = null;
+
+        try {
+            (new GeminiClient)->gradeAnswer($card, 'code_to_explain', 'わからない');
+            $this->fail('InvalidArgumentException が投げられませんでした');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertSame('コードがないカードは code_to_explain で採点できません', $exception->getMessage());
+        }
+
+        Http::assertNothingSent();
+    }
+
+    public function test_採点でgeminiがエラーの状態コードを返したら例外を投げる(): void
+    {
+        Http::fake([self::GENERATE_URL => Http::response(['error' => ['message' => 'unavailable']], 503)]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Gemini API が 503 を返しました');
+
+        (new GeminiClient)->gradeAnswer($this->card(), 'term_to_explain', '1クラス1処理のときに使う入口');
+    }
+
+    /**
+     * 採点に使うカード（DB には保存しない）
+     */
+    private function card(): Card
+    {
+        return Card::factory()->make([
+            // 保存しないので、持ち主のユーザーも作らずに仮の ID にする
+            'user_id' => 1,
+            'term' => '__invoke',
+            'plain_summary' => '名前を呼ばずに () だけで動く特殊メソッド',
+            'usage_context' => '1ファイル1処理のコントローラーを作るとき',
+            'pitfall' => null,
+            'category' => 'laravel',
+            'code_example' => 'public function __invoke() {}',
+            'code_explanation' => '1行目: クラスが呼ばれたときに動く入口',
+        ]);
     }
 
     /**

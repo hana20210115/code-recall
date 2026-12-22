@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Card;
+use InvalidArgumentException;
 use RuntimeException;
 
 /**
@@ -43,6 +44,7 @@ interface GeminiClientInterface
      *     ai_feedback: string
      * } ai_rating は perfect / partial / forgot のどれか（SpacedRepetitionService::RATING_* と同じ値）
      *
+     * @throws InvalidArgumentException 出題モードが2種類以外、またはコードがないカードを code_to_explain で採点しようとしたとき（通信はしない）
      * @throws RuntimeException API キーが未設定・通信の失敗・返ってきた JSON の形がおかしいとき
      */
     public function gradeAnswer(Card $card, string $questionMode, string $userAnswer): array;
