@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Ai\GenerateCardDraftController;
 use App\Http\Controllers\Auth\GuestLoginController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\LogoutController;
@@ -43,5 +44,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/tags', IndexTagController::class);
         Route::post('/tags', StoreTagController::class);
         Route::delete('/tags/{tag}', DeleteTagController::class);
+
+        // AI 下書き生成（受け付けたら 202 を返し、Gemini はキューの中で呼ぶ）
+        Route::post('/ai/cards/generate', GenerateCardDraftController::class);
     });
 });
