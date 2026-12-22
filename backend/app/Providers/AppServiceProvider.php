@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Services\GeminiClient;
+use App\Services\GeminiClientInterface;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -25,7 +27,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // GeminiClientInterface を頼まれたら、本物の GeminiClient を渡す（テストではここを偽物に差し替える）
+        $this->app->bind(GeminiClientInterface::class, GeminiClient::class);
     }
 
     /**

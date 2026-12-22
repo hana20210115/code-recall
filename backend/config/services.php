@@ -35,4 +35,11 @@ return [
         ],
     ],
 
+    // Gemini API（AI 下書き生成・記述回答の採点）。キーは backend/.env だけに書き、フロントエンドへは出さない
+    'gemini' => [
+        'api_key' => env('GEMINI_API_KEY'),
+        // 使うモデル。.env の GEMINI_MODEL を書き換えれば、コードを変えずに切り替えられる
+        'model' => env('GEMINI_MODEL', 'gemini-3.6-flash'),
+    ],
+
 ];
