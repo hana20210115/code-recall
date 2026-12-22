@@ -54,7 +54,7 @@
 ### 2.5 AI自動下書き生成（非同期Queue）
 | Method | Endpoint | 認証 | 説明 |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/ai/cards/generate` | 必要 | 元テキストを受け取り、非同期Jobを登録。**HTTP 202 Accepted** と `job_id` を即返却 |
+| `POST` | `/api/v1/ai/cards/generate` | 必要 | 元テキストを受け取り、非同期Jobを登録。**HTTP 202 Accepted** と `job_id` を即返却。ゲストは受付時に AI 利用回数を1回使う（上限超過時429） |
 | `GET` | `/api/v1/ai/cards/jobs/{jobId}` | 必要 | ポーリング用エンドポイント。`status` と完了時の下書きJSONを返却（Policy認可） |
 
 ### 2.6 忘却曲線レビュー・AI採点
@@ -327,18 +327,46 @@
   "input_text": "LaravelのSingle Action Controllerでは __invoke メソッドを使うとルート定義が簡潔になります..."
 }
 ```
-**Response (`202 Accepted`)**
+| 項目 | 決まり |
+| :--- | :--- |
+| `input_text` | 必須・5000文字以内（前後の空白は取り除く。空白だけは不可） |
+
+- **AI 利用回数**：受け付けた時点で1回と数える（1章のとおり、Gemini 側で失敗しても戻らない）。入力チェックが先なので、`422` のときは回数は減らない。
+- 下書きはキューの中で作る。結果は 3.10 で、返ってきた `job_id` を使って問い合わせる。
+
+**Response (`202 Accepted`)**：3.10 と同じ形。受付直後なので `status` は必ず `pending`
 ```json
 {
   "data": {
     "job_id": "9d4f1a2b-8c3e-4e11-a761-3b8f91c2a001",
-    "status": "pending"
+    "status": "pending",
+    "draft": null,
+    "error_message": null
   }
 }
 ```
 
-### 3.10 `GET /api/v1/ai/cards/jobs/{jobId}`（完了時）
-**Response (`200 OK`)**
+| 主なエラー | 内容 |
+| :--- | :--- |
+| `401` | 未ログイン |
+| `422` | `input_text` がない・空白だけ・5001文字以上（メッセージは PR #11 で日本語化するまで英語） |
+| `429` | ゲストの AI 利用回数の超過。1章の2種類の `message` と `Retry-After` ヘッダーを返す。ジョブは作られない |
+
+### 3.10 `GET /api/v1/ai/cards/jobs/{jobId}`（ポーリング）
+- `{jobId}` には、3.9 で返った `job_id`（UUID）を入れる。
+- 記録を読むだけなので、何回呼んでも AI の利用回数は減らない。
+
+| `status` | 意味 | `draft` | `error_message` |
+| :--- | :--- | :--- | :--- |
+| `pending` | 受け付けて、順番待ち | `null` | `null` |
+| `processing` | AI が作成中 | `null` | `null` |
+| `completed` | 完了 | 下書き（8項目） | `null` |
+| `failed` | 失敗 | `null` | 「AIによる下書きの作成に失敗しました。時間をおいて再試行してください。」 |
+
+- `failed` は自動では再試行しない。画面の「再試行」は新しい依頼（3.9）として送るため、ゲストは AI 利用回数をもう1回使う。
+- `draft` の項目：`pitfall`・`code_example`・`code_explanation` は該当なしのとき `null`。`category` は 3.5 の8種類のどれか。`suggested_tags` は最大3個。
+
+**Response (`200 OK`・完了時)**
 ```json
 {
   "data": {
@@ -358,6 +386,24 @@
   }
 }
 ```
+
+**Response (`200 OK`・失敗時)**
+```json
+{
+  "data": {
+    "job_id": "9d4f1a2b-8c3e-4e11-a761-3b8f91c2a001",
+    "status": "failed",
+    "draft": null,
+    "error_message": "AIによる下書きの作成に失敗しました。時間をおいて再試行してください。"
+  }
+}
+```
+
+| 主なエラー | 内容 |
+| :--- | :--- |
+| `401` | 未ログイン |
+| `403` | 他人のジョブ（中身は返さない） |
+| `404` | 存在しないID |
 
 ### 3.11 `POST /api/v1/reviews/{card}/submit`（記述テスト採点）
 **Request**
