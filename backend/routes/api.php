@@ -13,6 +13,7 @@ use App\Http\Controllers\Card\ShowCardController;
 use App\Http\Controllers\Card\StoreCardController;
 use App\Http\Controllers\Card\UpdateCardController;
 use App\Http\Controllers\Guest\ResetGuestDataController;
+use App\Http\Controllers\Review\IndexTodayReviewController;
 use App\Http\Controllers\Tag\DeleteTagController;
 use App\Http\Controllers\Tag\IndexTagController;
 use App\Http\Controllers\Tag\StoreTagController;
@@ -50,5 +51,8 @@ Route::prefix('v1')->group(function () {
         Route::post('/ai/cards/generate', GenerateCardDraftController::class);
         // 下書きの完了を待つポーリング用（{aiGenerationJob} の UUID から記録が自動で取り出される。見つからなければ 404）
         Route::get('/ai/cards/jobs/{aiGenerationJob}', ShowAiGenerationJobController::class);
+
+        // 忘却曲線レビュー
+        Route::get('/reviews/today', IndexTodayReviewController::class);
     });
 });
