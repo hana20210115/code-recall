@@ -14,6 +14,7 @@ use App\Http\Controllers\Card\StoreCardController;
 use App\Http\Controllers\Card\UpdateCardController;
 use App\Http\Controllers\Guest\ResetGuestDataController;
 use App\Http\Controllers\Review\IndexTodayReviewController;
+use App\Http\Controllers\Review\SubmitReviewController;
 use App\Http\Controllers\Tag\DeleteTagController;
 use App\Http\Controllers\Tag\IndexTagController;
 use App\Http\Controllers\Tag\StoreTagController;
@@ -54,5 +55,6 @@ Route::prefix('v1')->group(function () {
 
         // 忘却曲線レビュー
         Route::get('/reviews/today', IndexTodayReviewController::class);
+        Route::post('/reviews/{card}/submit', SubmitReviewController::class);
     });
 });
