@@ -12,6 +12,7 @@ use App\Http\Controllers\Card\IndexCardController;
 use App\Http\Controllers\Card\ShowCardController;
 use App\Http\Controllers\Card\StoreCardController;
 use App\Http\Controllers\Card\UpdateCardController;
+use App\Http\Controllers\Dashboard\DashboardController;
 use App\Http\Controllers\Guest\ResetGuestDataController;
 use App\Http\Controllers\Review\IndexReviewLogController;
 use App\Http\Controllers\Review\IndexTodayReviewController;
@@ -36,6 +37,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/auth/me', MeController::class);
 
         Route::post('/guest/reset', ResetGuestDataController::class);
+
+        // ダッシュボード
+        Route::get('/dashboard', DashboardController::class);
 
         // かみ砕きカード（{card} の ID から Card モデルが自動で取り出される。見つからなければ 404）
         Route::get('/cards', IndexCardController::class);
