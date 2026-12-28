@@ -37,4 +37,12 @@ class CardPolicy
     {
         return $user->id === $card->user_id;
     }
+
+    /**
+     * カードの復習に回答してよいか
+     */
+    public function review(User $user, Card $card): bool
+    {
+        return $user->id === $card->user_id;
+    }
 }

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Database\Factories\CardFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -74,5 +75,26 @@ class Card extends Model
     public function reviewLogs(): HasMany
     {
         return $this->hasMany(ReviewLog::class);
+    }
+
+    /**
+     * 復習期限が来ているカードだけに絞り込む（$user->cards()->due() のように使う）
+     *
+     * 「今日の復習」の一覧とダッシュボードの件数がずれないよう、条件をここ1か所にまとめている。
+     *
+     * @param  Builder<Card>  $query
+     */
+    public function scopeDue(Builder $query): void
+    {
+        // 期限ちょうどの時刻も「期限が来た」に含めるため <= で比べる
+        $query->where('next_review_at', '<=', now());
+    }
+
+    /**
+     * コード読解で出題できるコードがあるか（null・空文字・空白だけなら「なし」。GeminiClient の判定と同じ基準）
+     */
+    public function hasCodeExample(): bool
+    {
+        return $this->code_example !== null && trim($this->code_example) !== '';
     }
 }

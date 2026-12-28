@@ -15,6 +15,7 @@
       - 本人の上限：「ゲストのAI利用は1日3回までです。今日の回数を使い切ったため、日本時間0時以降に再度お試しください。」
       - 全体の上限：「現在、ゲスト全体のAI利用が今日の上限に達しています。日本時間0時以降に再度お試しください。」
     - AI の利用回数は、リクエストを受け付けた時点（Gemini を呼ぶ前）で1回と数える。Gemini 側で失敗しても回数は戻らない。
+  - `503 Service Unavailable`：AI 採点で Gemini の呼び出しに失敗したとき。`message` は「AIによる採点に失敗しました。時間をおいて再試行してください。」。いつ回復するか分からないため、`Retry-After` ヘッダーは付けない。
 
 ---
 
@@ -60,9 +61,9 @@
 ### 2.6 忘却曲線レビュー・AI採点
 | Method | Endpoint | 認証 | 説明 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/reviews/today` | 必要 | 復習期限到来カード一覧を取得。クエリ：`mode`（`term_to_explain` / `code_to_explain` / `random`） |
+| `GET` | `/api/v1/reviews/today` | 必要 | 復習期限到来カードを、期限の古い順に全件取得。クエリ：`mode`（`term_to_explain` / `code_to_explain` / `random`。省略時は `term_to_explain`） |
 | `POST` | `/api/v1/reviews/{card}/submit` | 必要 | 記述回答を送信 → Gemini APIで採点 → ステージ・次回復習日を更新＆`review_logs`保存 → 結果を返却 |
-| `GET` | `/api/v1/reviews/logs` | 必要 | 復習履歴一覧（ページネーション付き） |
+| `GET` | `/api/v1/reviews/logs` | 必要 | 復習履歴一覧（新しい順・ページ分け。`per_page` は初期値20・最大50）。クエリ：`per_page`, `page` |
 
 ---
 
@@ -413,7 +414,12 @@
   "user_answer": "クラスに1つだけ処理を書くときに使うメソッドで、ルーティングでメソッド名を書かなくてよくなる"
 }
 ```
-**Response (`200 OK`)**
+| 項目 | 決まり |
+| :--- | :--- |
+| `question_mode` | 必須・`term_to_explain` / `code_to_explain` のどちらか。実際に出題されたモード（3.12 の `question_mode`）を送る（`random` は不可） |
+| `user_answer` | 必須・2000文字以内（前後の空白は取り除く。空白だけは不可） |
+
+**Response (`200 OK`)**：採点結果と、更新後のカード（正解）を返す
 ```json
 {
   "data": {
@@ -421,16 +427,164 @@
     "ai_feedback": "的確です！1クラス1責務のコントローラーで使われる点と、ルート定義がシンプルになるメリットの両方を押さえられています。",
     "stage_before": 0,
     "stage_after": 1,
-    "next_review_at": "2026-12-06T13:00:00+09:00",
+    "next_review_at": "2026-12-21T03:07:11+00:00",
     "card": {
       "id": 12,
       "term": "__invoke",
       "plain_summary": "名前を呼ばずに () だけで動く特殊メソッド",
       "usage_context": "1ファイル1処理のコントローラーを作るとき",
       "pitfall": "1つのクラスに複数処理を詰め込みたくなる",
+      "category": "laravel",
       "code_example": "...",
-      "code_explanation": "..."
+      "code_explanation": "...",
+      "review_stage": 1,
+      "next_review_at": "2026-12-21T03:07:11+00:00",
+      "last_reviewed_at": "2026-12-18T03:07:11+00:00",
+      "created_at": "2026-12-17T03:07:11+00:00",
+      "updated_at": "2026-12-18T03:07:11+00:00"
     }
   }
 }
 ```
+- `ai_rating`：`perfect`（完璧）／`partial`（微妙）／`forgot`（忘れた）のどれか。
+- `card` は 3.5 の `data` の1件と同じ項目。ただし `tags` は含まない。
+- カードの更新と `review_logs` の保存は、1つのトランザクションで行う（途中で失敗すると、どちらも保存されない）。
+
+**主なエラー**：上から順に判定し、当てはまった時点で止まる
+
+| 順 | ステータス | 内容 | AI 利用回数 |
+| :---: | :--- | :--- | :--- |
+| 1 | `401` | 未ログイン | 減らない |
+| 2 | `404` | 存在しないカード | 減らない |
+| 3 | `422` | 入力が不正（`question_mode`・`user_answer`） | 減らない |
+| 4 | `403` | 他人のカード | 減らない |
+| 5 | `422` | 復習期限が来ていない（`errors.card`）、またはコードがないカードに `code_to_explain` で回答した（`errors.question_mode`） | 減らない |
+| 6 | `429` | ゲストの AI 利用回数の超過。1章の2種類の `message` と `Retry-After` ヘッダーを返す | 減らない |
+| 7 | `503` | Gemini の採点に失敗した（カードと履歴は変わらない） | 減る |
+| 8 | `404`・`422` | 採点中にカードが削除された（`404`）、または同じカードの別の回答が先に保存された（`422`・`errors.card`） | 減る |
+
+**期限が来ていないカードのとき（`422`）**
+```json
+{
+  "message": "このカードは、まだ復習の時期になっていません。",
+  "errors": {
+    "card": ["このカードは、まだ復習の時期になっていません。"]
+  }
+}
+```
+- コードがないカードのときの `message` は「このカードにはコードがないため、コード読解では回答できません。」。
+
+### 3.12 `GET /api/v1/reviews/today`（今日の復習）
+**クエリ**
+| クエリ | 決まり | 説明 |
+| :--- | :--- | :--- |
+| `mode` | `term_to_explain` / `code_to_explain` / `random` | 出題モード。省略時や空の値（`?mode=`）は `term_to_explain` |
+
+**Response (`200 OK`)**：復習期限が来た自分のカードを、期限の古い順に全件返す（ページ分けなし。0件なら `data` は `[]`）。次は `mode=code_to_explain` で、2件目がコードのないカードの例
+```json
+{
+  "data": [
+    {
+      "id": 3,
+      "question_mode": "code_to_explain",
+      "category": "laravel",
+      "review_stage": 0,
+      "term": null,
+      "code_example": "$cards = Card::with('tags')->get();"
+    },
+    {
+      "id": 7,
+      "question_mode": "term_to_explain",
+      "category": "design",
+      "review_stage": 1,
+      "term": "単一責任の原則",
+      "code_example": null
+    }
+  ]
+}
+```
+- `id`：カードのID。回答の送信先（3.11 の `{card}`）に使う。
+- `question_mode`：そのカードで実際に出題するモード。`term_to_explain` か `code_to_explain` のどちらかで、`random` は返らない。
+- `term`・`code_example`：問題として見せるほうだけに値が入り、もう一方は `null` になる。正解（一言訳など）は返さず、採点後に 3.11 で返す。
+- コードがないカード（空白だけを含む）は、どの `mode` を選んでも `term_to_explain` になる。
+- **フロントエンドでの注意（PR #10）**：`random` は、呼ぶたびにカード1枚ごとのモードを選び直す。復習の途中で再取得すると問題が変わるため、TanStack Query の自動再取得（画面に戻ったときなど）を止めること。
+
+| 主なエラー | 内容 |
+| :--- | :--- |
+| `401` | 未ログイン |
+| `422` | `mode` が3種類以外 |
+
+### 3.13 `GET /api/v1/reviews/logs`（復習履歴一覧）
+**クエリ**（どちらも省略可）
+| クエリ | 決まり | 説明 |
+| :--- | :--- | :--- |
+| `per_page` | 整数・`1`〜`50` | 1ページあたりの件数（省略時は20） |
+| `page` | 整数・1以上 | ページ番号（省略時は1） |
+
+**Response (`200 OK`)**：自分の履歴だけを、復習した日時の新しい順に返す。`links` と `meta` は 3.5 と同じ形
+```json
+{
+  "data": [
+    {
+      "id": 50,
+      "question_mode": "term_to_explain",
+      "user_answer": "関連データを先にまとめて読むこと",
+      "ai_rating": "perfect",
+      "ai_feedback": "的確です！",
+      "stage_before": 0,
+      "stage_after": 1,
+      "reviewed_at": "2026-12-18T03:07:11+00:00",
+      "card": { "id": 15, "term": "with()" }
+    }
+  ],
+  "links": { "...": "（3.5 と同じ項目）" },
+  "meta": { "...": "（3.5 と同じ項目）" }
+}
+```
+
+| 主なエラー | 内容 |
+| :--- | :--- |
+| `401` | 未ログイン |
+| `422` | `per_page` が1〜50以外、`page` が1未満など |
+
+### 3.14 `GET /api/v1/dashboard`（ダッシュボード）
+**Response (`200 OK`)**：自分のデータだけを集計して返す
+```json
+{
+  "data": {
+    "due_count": 3,
+    "total_cards": 12,
+    "stage_counts": [
+      { "stage": 0, "count": 10 },
+      { "stage": 1, "count": 2 },
+      { "stage": 2, "count": 0 },
+      { "stage": 3, "count": 0 },
+      { "stage": 4, "count": 0 },
+      { "stage": 5, "count": 0 }
+    ],
+    "recent_reviews": [
+      {
+        "id": 50,
+        "question_mode": "term_to_explain",
+        "user_answer": "関連データを先にまとめて読むこと",
+        "ai_rating": "perfect",
+        "ai_feedback": "的確です！",
+        "stage_before": 0,
+        "stage_after": 1,
+        "reviewed_at": "2026-12-18T03:07:11+00:00",
+        "card": { "id": 15, "term": "with()" }
+      }
+    ],
+    "remaining_ai_uses": 2
+  }
+}
+```
+- `due_count`：今日の復習待ち件数（3.12 で返る件数と同じ条件で数える）。
+- `total_cards`：総カード数。
+- `stage_counts`：ステージ別件数。0件のステージも含め、いつも Stage 0〜5 の6つを順に返す。定着率（Stage 5 の件数 ÷ 総カード数）はフロントエンドで計算する。
+- `recent_reviews`：直近の復習履歴5件（3.13 の `data` と同じ形・同じ順）。なければ `[]`。
+- `remaining_ai_uses`：今日の残りAI回数（3.4 の `me` と同じ計算）。通常ユーザーは `null`。
+
+| 主なエラー | 内容 |
+| :--- | :--- |
+| `401` | 未ログイン |
